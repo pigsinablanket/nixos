@@ -87,20 +87,40 @@ in
 
     # ─────────────────────────────────────────────
     # Caddy Reverse Proxy (TLS termination for headscale)
+    # Uses DNS-01 challenge via Porkbun — no port 80/443 forwarding needed
     # ─────────────────────────────────────────────
     services.caddy = {
       enable = true;
       email = "caddy@pigs.dev";
 
+      # Build Caddy with Porkbun DNS plugin for DNS-01 challenges
+      package = pkgs.caddy.withPlugins {
+        plugins = [
+          "github.com/caddy-dns/porkbun@v0.3.1"
+        ];
+        hash = "sha256-pt4jyNcfacZKxzRH7zW7l2/+YfmVKWxGD4JTyWpvD1E=";
+      };
+
       virtualHosts."home.pigs.dev" = {
         extraConfig = ''
-          reverse_proxy localhost:8080 {
-            transport http {
-              tls_insecure_skip_verify
+          tls {
+            dns porkbun {
+              api_key ENV(PORKBUN_API_KEY)
+              secret_key ENV(PORKBUN_SECRET_API_KEY)
             }
           }
+          # headscale speaks plain HTTP on localhost
+          reverse_proxy http://localhost:8080
         '';
       };
+    };
+
+    systemd.services.caddy.serviceConfig = {
+      # $__file{} reads agenix secrets at runtime — no ExecStartPre needed
+      Environment = [
+        "PORKBUN_API_KEY=$__file{${config.age.secrets."porkbun-api-key".path}}"
+        "PORKBUN_SECRET_API_KEY=$__file{${config.age.secrets."porkbun-secret-key".path}}"
+      ];
     };
 
     # ─────────────────────────────────────────────

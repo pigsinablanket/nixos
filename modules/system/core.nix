@@ -29,7 +29,7 @@
     mosh
     pciutils
     rlwrap
-    silver-searcher
+    silver-searcher-ng
     unzip
     usbutils
     wget

@@ -20,9 +20,10 @@
     };
 
   fileSystems."/nix" =
-    { device = "/dev/disk/by-uuid/8a3ce7cd-8bb5-4178-a6a8-a6b6e6e40eff";
+    { device = "/dev/disk/by-uuid/beddb6e7-09a5-41e2-b0de-f53826b6bdc3";
       fsType = "btrfs";
       options = [ "subvol=nix" ];
+      neededForBoot = true;
     };
 
   fileSystems."/home" =
@@ -31,17 +32,17 @@
       options = [ "subvol=home" ];
     };
 
-  fileSystems."/srv/nfs" =
-    { device = "/dev/disk/by-uuid/8a3ce7cd-8bb5-4178-a6a8-a6b6e6e40eff";
-      fsType = "btrfs";
-      options = [ "subvol=srv/nfs" ];
-    };
+  #fileSystems."/srv/nfs" =
+  #  { device = "/dev/disk/by-uuid/8a3ce7cd-8bb5-4178-a6a8-a6b6e6e40eff";
+  #    fsType = "btrfs";
+  #    options = [ "subvol=srv/nfs" ];
+  #  };
 
-  fileSystems."/swap" =
-    { device = "/dev/disk/by-uuid/8a3ce7cd-8bb5-4178-a6a8-a6b6e6e40eff";
-      fsType = "btrfs";
-      options = [ "subvol=swap" ];
-    };
+  #fileSystems."/swap" =
+  #  { device = "/dev/disk/by-uuid/8a3ce7cd-8bb5-4178-a6a8-a6b6e6e40eff";
+  #    fsType = "btrfs";
+  #    options = [ "subvol=swap" ];
+  #  };
 
   fileSystems."/boot" =
     { device = "/dev/disk/by-uuid/DCA2-BCDF";

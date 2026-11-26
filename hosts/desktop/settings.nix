@@ -5,19 +5,20 @@ let
     cudaSupport = true;
     blasSupport = true;
   }).overrideAttrs (oldAttrs: rec {
-    version = "9084";
+    # version = "9084";
+    version = "10588";
     src = pkgs.fetchFromGitHub {
       owner = "ggml-org";
       repo = "llama.cpp";
       tag = "b${version}";
-      hash = "sha256-PKCuImYMZ2zaEt3toL3p7TZPPJuFTwl6BilCT1B1Wyo=";
+      hash = "sha256-/TNfTLLLycAETN+2RKuBiajKSGEV4dOAzLRV1fSSatI=";
       leaveDotGit = true;
       postFetch = ''
         git -C "$out" rev-parse --short HEAD > $out/COMMIT
         find "$out" -name .git -print0 | xargs -0 rm -rf
       '';
     };
-    npmDepsHash = "sha256-cV3noOyKmst9vfxyvkCNhihPgwfVGhmPPT4UMloeWZM=";
+    npmDepsHash = "sha256-2Q7XhaLAArmviOLdQsNbYTfdyDE5pW9lR26cRHEVl9k=";
     cmakeFlags = builtins.filter
       (f: !(lib.hasPrefix "-DGGML_NATIVE=" f))
       (oldAttrs.cmakeFlags or [])
@@ -29,7 +30,7 @@ let
   });
 
   llamaServer = lib.getExe' latestLlamaCpp "llama-server";
-  vllmServer = lib.getExe' pkgs.python313Packages.vllm "vllm";
+  # vllmServer = lib.getExe' pkgs.python313Packages.vllm "vllm";
 in
 {
   imports = [
@@ -45,8 +46,9 @@ in
     ../../modules/system/users.nix
     ../../modules/system/zswap.nix
     ../../modules/services/searxng.nix
+    ../../modules/services/crawl4ai
     ../../modules/services/porkbun-ddns.nix
-    ../../modules/services/headscale.nix
+#    ../../modules/services/headscale.nix
   ];
 
   # Agenix secrets
@@ -54,6 +56,11 @@ in
     file = ./secrets/searxng-secret.age;
     owner = "searx";
     group = "searx";
+  };
+
+  age.secrets."crawl4ai-secret" = {
+    file = ./secrets/crawl4ai-secret.age;
+    owner = "root";
   };
 
   age.secrets."grafana-secret" = {
@@ -80,11 +87,21 @@ in
   # Inject searxng secret via environment file
   services.searx.environmentFile = config.age.secrets."searxng-secret".path;
 
+  # crawl4ai: LAN-facing crawler API, token-gated (CRAWL4AI_API_TOKEN in the
+  # secret). Reuses the overlay-applied python313Packages (shared CUDA torch).
+  services.crawl4ai = {
+    enable        = true;
+    listenAddress = "0.0.0.0";
+    port          = 11500;
+    openFirewall  = true;
+    tokenFile     = config.age.secrets."crawl4ai-secret".path;
+  };
+
   system.stateVersion = "24.11";
   networking.hostName = "pigs-desktop";
 
   # Headscale tailnet (control plane + local tailscale client)
-  services.headscale-setup.enable = true;
+  # services.headscale-setup.enable = true;
 
   zramSwap = {
     enable = true;
@@ -119,14 +136,12 @@ in
 
   nixpkgs.config.problems.handlers = {
     flashinfer.broken = "ignore"; # or "warn" if you want to see a warning
+    # crawl4ai lists patchright as a dependency but it is marked broken
+    # upstream (and is removed from the install via pythonRemoveDeps)
+    patchright.broken = "warn";
   };
 
 
-
-nix.settings = {
-  cores = 64;        # per-job parallelism (make -j)
-  max-jobs = 8;     # only 1 derivation building at a time
-};
 
 nixpkgs.config = {
   allowUnfree = true;
@@ -136,6 +151,8 @@ nixpkgs.config = {
 };
 
 nix.settings = {
+  cores = 2;        # per-job parallelism (make -j)
+  max-jobs = 16;     # only 1 derivation building at a time
   substituters = [
     "https://cache.nixos-cuda.org"
   ];
@@ -176,9 +193,21 @@ nixpkgs.overlays = [
     });
     magma = prev.magma.overrideAttrs (_: { doCheck = false; });
     magma-cuda = prev.magma-cuda.overrideAttrs (_: { doCheck = false; });
+    bind = prev.bind.overrideAttrs (_: { doCheck = false; });
+    # D-Bus test suite cannot pass in the Nix sandbox. Pulled in via
+    # crawl4ai -> alphashape -> geopandas -> pyarrow -> arrow-cpp (check input)
+    # -> azurite -> libsecret.
+    libsecret = prev.libsecret.overrideAttrs (_: { doCheck = false; });
+    tdb = prev.tdb.override { python3 = final.python313; };
+    ldb = prev.ldb.override { python3 = final.python313; };
+    talloc = prev.talloc.override { python3 = final.python313; };
+    tevent = prev.tevent.override { python3 = final.python313; };
 
     python313 = prev.python313.override {
       packageOverrides = pyFinal: pyPrev: {
+        coloredlogs = pyPrev.coloredlogs.overridePythonAttrs (old: {
+          doCheck = false;
+        });
         sse-starlette = pyPrev.sse-starlette.overridePythonAttrs (old: {
           doCheck = false;
           dependencies = (old.dependencies or []) ++ [ pyFinal.starlette ];
@@ -206,28 +235,28 @@ nixpkgs.overlays = [
               TORCH_CUDA_ARCH_LIST = "8.6";
             };
           });
-        vllm = let
-          vllmFast = pyPrev.vllm.override {
-            cudaSupport = true;
-            cudaPackages = final.cudaPackages;
-          };
-          triton-src = final.fetchFromGitHub {
-            owner = "triton-lang";
-            repo = "triton";
-            rev = "v3.5.0";
-            hash = "sha256-F6T0n37Lbs+B7UHNYzoIQHjNNv3TcMtoXjNrT8ZUlxY=";
-          };
-        in
-          vllmFast.overridePythonAttrs (old: {
-            dependencies = (old.dependencies or []) ++ [ pyFinal.triton mineruVlUtils ];
-            env.NIX_BUILD_CORES = "48";
-            env.MAX_JOBS = "48";
-            env.VLLM_TARGET_DEVICE = "cuda";
-            env.CMAKE_ARGS = builtins.concatStringsSep " " [
-              "-DFETCHCONTENT_SOURCE_DIR_TRITON_KERNELS=${triton-src}"
-              "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
-            ];
-          });
+        # vllm = let
+        #   vllmFast = pyPrev.vllm.override {
+        #     cudaSupport = true;
+        #     cudaPackages = final.cudaPackages;
+        #   };
+        #   triton-src = final.fetchFromGitHub {
+        #     owner = "triton-lang";
+        #     repo = "triton";
+        #     rev = "v3.5.0";
+        #     hash = "sha256-F6T0n37Lbs+B7UHNYzoIQHjNNv3TcMtoXjNrT8ZUlxY=";
+        #   };
+        # in
+        #   vllmFast.overridePythonAttrs (old: {
+        #     dependencies = (old.dependencies or []) ++ [ pyFinal.triton mineruVlUtils ];
+        #     env.NIX_BUILD_CORES = "48";
+        #     env.MAX_JOBS = "48";
+        #     env.VLLM_TARGET_DEVICE = "cuda";
+        #     env.CMAKE_ARGS = builtins.concatStringsSep " " [
+        #       "-DFETCHCONTENT_SOURCE_DIR_TRITON_KERNELS=${triton-src}"
+        #       "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
+        #     ];
+        #   });
         triton = pyPrev.triton.overridePythonAttrs (old: {
           doCheck = false;
           preConfigure = ''
@@ -237,12 +266,12 @@ nixpkgs.overlays = [
             override = attrs: pyPrev.triton.override attrs;
           };
         });
-        triton-cuda = pyPrev.triton-cuda.overridePythonAttrs (old: {
-          doCheck = false;
-          preConfigure = ''
-            export MAX_JOBS=1
-        '';
-        });
+        # triton-cuda = pyPrev.triton-cuda.overridePythonAttrs (old: {
+        #   doCheck = false;
+        #   preConfigure = ''
+        #     export MAX_JOBS=1
+        # '';
+        # });
         mistral-common = pyPrev.mistral-common.overridePythonAttrs (old: rec {
           doCheck = false;
           version = "1.10.0";
@@ -252,9 +281,18 @@ nixpkgs.overlays = [
             sha256 = "sha256-5Fb/EB7b38CUA57Gwm99D3M1Zyl5jWKKbm6Ww5FxR7w=";
           };
         });
+        # check suite drags in datasets -> pyarrow -> arrow-cpp -> azurite ->
+        # libsecret (whose D-Bus tests are broken on this rev); not needed
+        # for crawl4ai, which only uses tokenizers at runtime.
+        tokenizers = pyPrev.tokenizers.overridePythonAttrs (old: {
+          doCheck = false;
+        });
       };
     };
     python313Packages = final.python313.pkgs;
+    # Ensure python3Packages (used by open-webui and other packages) points to
+    # the same overridden set so they share torch/vllm/triton builds.
+    python3Packages = final.python313.pkgs;
   })
 ];
 
@@ -391,59 +429,6 @@ environment.systemPackages = with pkgs; [
     autoScrub.enable = true;
   };
 
-
-
-#     extraFlags = [
-#       "-ngl" "999"
-#       "--main-gpu" "0"
-#       # "--split-mode" "none"
-#       "--split-mode" "layer"
-#       # "--kv-unified"
-#       # "--tensor-split" "24,10"
-#       "--tensor-split" "0.75,0.25
-# "
-#       # "--fit" "on"
-#       # "--fit-ctx" "128000"
-#       # "--fit-ctx" "262144"
-#       # "--fit-target" "256"
-#       "--parallel" "1"
-#       "--no-mmap" "--mlock"
-#       "-b" "2048" "-ub" "2048"
-#       "--temp" "0.6"
-#       "--top-p" "0.95"
-#       "--top-k" "20"
-#       "--min-p" "0.0"
-#       "--presence-penalty" "0.0"
-#       "--repeat-penalty" "1.0"
-#       "--reasoning-budget" "-1"
-#       "--chat-template-kwargs" "{\"preserve_thinking\": true}"
-#       # "--chat-template-kwargs" "{\"enable_thinking\": true, \"preserve_thinking\": true}"
-
-#       "--cache-type-k" "q8_0" "--cache-type-v" "q8_0"
-#       "--flash-attn" "on"
-
-
-#       # Context "16384" "32768" "65536" "131072"
-#       "-c" "264000"
-#       # "-c" "262144"
-
-#       # CPU layers will run on the 3975wx — use most of your 32 cores
-#       # "-t" "28"
-
-#       # Larger batch helps amortise the CPU↔GPU transfer overhead
-#       # "-b" "2048"
-#       # "--ubatch-size" "512"
-
-#       # "--numa" "numactl"
-
-#       # "--keep" "-1"
-
-#       # "--jinja"
-#      # mmap can actually help here since CPU-side layers page from disk/RAM
-#       # remove --no-mmap so the OS can manage CPU-resident layers efficiently
-#     ];
-#   };
-
   services.llama-swap = {
     enable = true;
     listenAddress = "0.0.0.0";
@@ -452,21 +437,22 @@ environment.systemPackages = with pkgs; [
 
     settings = {
       healthCheckTimeout = 300;
-      # logLevel = "debug";
-      # logToStdout = "both";
+      logLevel = "debug";
+      logToStdout = "both";
       models = {
         "Qwen3.6-27B-UD-Q4_K_XL" = {
           proxy = "http://0.0.0.0:11445";
           cmd = ''
             ${llamaServer} --port 11445 \
               -m /fast/llama-cpp/models/Qwen3.6-27B-UD-Q4_K_XL.gguf \
+              --api-key piggy \
               --no-webui \
               --metrics \
               -ngl 999 \
               --main-gpu 0 \
               --split-mode layer \
-              --tensor-split 0.75,0.25 \
-              --parallel 1 \
+              --tensor-split 0.80,0.20 \
+              --parallel 2 \
               --no-mmap --mlock \
               -b 2048 -ub 2048 \
               --temp 0.6 \
@@ -480,24 +466,83 @@ environment.systemPackages = with pkgs; [
               --cache-type-k q8_0 --cache-type-v q8_0 \
               --flash-attn on \
               --no-mmproj-offload \
-              -c 164000
+              -c 300000
           '';
         };
-        "MinerU2.5-Pro-2604-1.2B" = {
-          proxy = "http://0.0.0.0:11445";
+        "Qwen3.8-27B-UD-Q5_K_XL" = {
+          proxy = "http://0.0.0.0:11446";
           cmd = ''
-            env VLLM_CACHE_ROOT=/tmp \
-            ${vllmServer} serve \
-              /fast/llama-cpp/models/MinerU2.5-Pro-2604-1.2B \
-              --served-model-name MinerU2.5-Pro-2604-1.2B \
-              --port 11445 \
-              --host 0.0.0.0 \
-              --logits-processors mineru_vl_utils:MinerULogitsProcessor
+            ${llamaServer} --port 11446 \
+              -m /fast/llama-cpp/models/Qwen3.8-27B-UD-Q5_K_XL.gguf \
+              --api-key piggy \
+              --no-webui \
+              --metrics \
+              -ngl 999 \
+              --main-gpu 0 \
+              --split-mode layer \
+              --tensor-split 0.84,0.16 \
+              --parallel 1 \
+              --load-mode mmap \
+              --load-mode mlock \
+              -b 2048 -ub 2048 \
+              --temp 0.6 \
+              --top-p 0.95 \
+              --top-k 20 \
+              --min-p 0.0 \
+              --presence-penalty 0.0 \
+              --repeat-penalty 1.0 \
+              --spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-n-min 0 \
+              --cache-type-k q8_0 --cache-type-v q8_0 \
+              --flash-attn on \
+              --no-mmproj-offload \
+              -c 200000
           '';
         };
+        "Qwen3.8-27B-UD-Q6_K_XL" = {
+          proxy = "http://0.0.0.0:11446";
+          cmd = ''
+            ${llamaServer} --port 11446 \
+              -m /fast/llama-cpp/models/Qwen3.8-27B-UD-Q6_K_XL.gguf \
+              --api-key piggy \
+              --no-webui \
+              --metrics \
+              -ngl 999 \
+              --main-gpu 0 \
+              --split-mode layer \
+              --tensor-split 0.83,0.17 \
+              --parallel 1 \
+              --load-mode mmap \
+              --load-mode mlock \
+              -b 2048 -ub 2048 \
+              --temp 0.6 \
+              --top-p 0.95 \
+              --top-k 20 \
+              --min-p 0.0 \
+              --presence-penalty 0.0 \
+              --repeat-penalty 1.0 \
+              --spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-n-min 0 \
+              --cache-type-k q8_0 --cache-type-v q8_0 \
+              --flash-attn on \
+              --no-mmproj-offload \
+              -c 100000
+          '';
+        };
+        # "MinerU2.5-Pro-2604-1.2B" = {
+        #   proxy = "http://0.0.0.0:11445";
+        #   cmd = ''
+        #     env VLLM_CACHE_ROOT=/tmp \
+        #     ${vllmServer} serve \
+        #       /fast/llama-cpp/models/MinerU2.5-Pro-2604-1.2B \
+        #       --served-model-name MinerU2.5-Pro-2604-1.2B \
+        #       --port 11445 \
+        #       --host 0.0.0.0 \
+        #       --logits-processors mineru_vl_utils:MinerULogitsProcessor
+        #   '';
+        # };
       };
     };
   };
+
 systemd.services.llama-swap = {
   serviceConfig = {
     ProtectProc = lib.mkForce "default";
@@ -525,11 +570,12 @@ systemd.services.llama-swap = {
     ];
   };
 };
-  # services.open-webui = {
-  #   enable = true;
-  #   openFirewall = true;
-  #   host = "0.0.0.0";
-  # };
+  #services.open-webui = {
+  #  enable = true;
+  #  openFirewall = true;
+  #  port = 11446;
+  #  host = "0.0.0.0";
+  #};
 
   services.prometheus = {
     enable = true;
@@ -569,14 +615,28 @@ systemd.services.llama-swap = {
     };
   };
 
-  containers.smut = {
-    config = { pkgs, ... }: {
-      environment.systemPackages = [ pkgs.pi-coding-agent pkgs.nodejs ];
-      users.users.agent = {
-        isNormalUser = true;
+  security.acme = {
+    acceptTerms = true;
+    defaults.email = "acme@pigs.dev";
+  };
+
+  networking.firewall.allowedTCPPorts = [ 80 9092 ];
+  services.nginx = {
+    enable = true;
+    virtualHosts."home.pigs.dev" = {
+      enableACME = true;
+      forceSSL = true;
+      listen = [
+        { addr = "0.0.0.0"; port = 9092; ssl = true; }
+      ];
+
+      locations."/shared/" = {
+        root = "/var/www";
+        extraConfig = ''
+          autoindex on;
+          try_files $uri $uri/ =404;
+        '';
       };
-      services.openssh.enable = true;
-      system.stateVersion = "24.11";
     };
   };
 }

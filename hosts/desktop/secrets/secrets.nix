@@ -9,6 +9,7 @@ let
 in {
   # Secrets for desktop
   "searxng-secret.age".publicKeys = [ user desktop ];
+  "crawl4ai-secret.age".publicKeys = [ user desktop ];
   "grafana-secret.age".publicKeys = [ user desktop ];
   "porkbun-api-key.age".publicKeys = [ user desktop ];
   "porkbun-secret-key.age".publicKeys = [ user desktop ];

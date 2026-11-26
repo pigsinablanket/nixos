@@ -59,7 +59,7 @@
          ./hosts/desktop/settings.nix
           # ./hosts/desktop/disko-storage.nix
           ./hosts/desktop/disko-media.nix
-          ./hosts/desktop/disko-fast.nix
+#          ./hosts/desktop/disko-fast.nix
           vpn-confinement.nixosModules.default
         ];
       };
