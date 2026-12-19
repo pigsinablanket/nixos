@@ -336,6 +336,23 @@ environment.systemPackages = with pkgs; [
     vpnNamespace = "wg";
   };
 
+  # Watchdog: the wg tunnel can silently die (e.g. after power events) and
+  # wg.service only runs at boot. Ping from the namespace periodically and
+  # restart wg.service if there's no connectivity.
+  # Commented out: `systemd.timers.*.unit` / `onUnitActiveSec` no longer exist on nixos-unstable.
+  # systemd.services.wg-watchdog-check = {
+  #   description = "Check wg namespace connectivity";
+  #   serviceConfig.ExecStart = ''
+  #     ! ip netns exec wg ping -c 2 -W 3 1.1.1.1 && systemctl restart wg.service
+  #   '';
+  # };
+  #
+  # systemd.timers.wg-watchdog-check = {
+  #   wantedBy = [ "timers.target" ];
+  #   onUnitActiveSec = "15min";
+  #   unit = "wg-watchdog-check.service";
+  # };
+
   services.transmission = {
     enable = true;
     package = pkgs.transmission_4;
@@ -409,6 +426,38 @@ environment.systemPackages = with pkgs; [
 
   services.xserver.videoDrivers = [ "nvidia" ];
   hardware.nvidia.open = true;
+
+  # Pin X to the RTX 3090 (PCI 42:00.0, monitor side) so the RTX 3080
+  # (PCI 41:00.0) stays a clean compute-only GPU for llama-server.
+  # AutoAddGPU/AutoBindGPU=false stops the nvidia driver from creating a
+  # phantom X screen on the headless GPU.
+  # mkBefore: the xserver module adds its own default ServerLayout
+  # ("Layout[all]", no BusID), and per xorg.conf(5) the FIRST
+  # ServerLayout section in the file is the one X uses — so ours must
+  # come before it.
+#  services.xserver.config = lib.mkBefore ''
+#    Section "ServerLayout"
+  #       Identifier     "layout"
+  #       Screen 0       "Screen0" 0 0
+  #       Option         "AutoAddGPU" "false"
+  #       Option         "AutoBindGPU" "false"
+  #   EndSection
+
+  #   Section "Device"
+  #       Identifier     "Screen0"
+  #       Driver         "nvidia"
+  #       BusID          "PCI:42:0:0"
+  #   EndSection
+
+  #   Section "Screen"
+  #       Identifier     "Screen0"
+  #       Device         "Screen0"
+  #   EndSection
+  # '';
+
+  services.xserver.deviceSection = ''
+    BusID "PCI:66:0:0"
+  '';
 
   services.nfs.server.enable = true;
   services.nfs.server.exports = ''
@@ -627,6 +676,7 @@ systemd.services.llama-swap = {
       enableACME = true;
       forceSSL = true;
       listen = [
+        { addr = "0.0.0.0"; port = 80; }
         { addr = "0.0.0.0"; port = 9092; ssl = true; }
       ];
 

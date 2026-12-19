@@ -96,7 +96,7 @@
            # while bing now returns highly relevant results and is the only
            # working general engine. (Earlier bing results were irrelevant;
            # that no longer reproduces.)
-           "google cse"       = { disabled = true; };
+           "google cse"       = { disabled = false; weight = 3; };
            "duckduckgo"       = { disabled = true; };
            "bing"             = { disabled = false; weight = 3; };
            "startpage"        = { disabled = true; };
