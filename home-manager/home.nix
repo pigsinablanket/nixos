@@ -46,7 +46,7 @@
     powerline-fonts
     bat
     delta
-    silver-searcher
+    silver-searcher-ng
     tree
     alacritty
   ];
@@ -54,7 +54,7 @@
   programs.emacs = {
     enable = true;
     extraPackages = epkgs: [
-      epkgs.docker-compose-mode
+      # epkgs.docker-compose-mode
       epkgs.fish-mode
       epkgs.go-mode
       epkgs.haskell-mode
