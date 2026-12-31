@@ -46,5 +46,12 @@
     rip2
     openssl
     agenix-cli
+
+    # pi coding agent: wrapped so node/python are on PATH for extensions
+    # that shell out to them
+    (writeShellScriptBin "pi" ''
+      export PATH=${nodejs}/bin:${python3}/bin:$PATH
+      exec ${pi-coding-agent}/bin/pi "$@"
+    '')
   ];
 }

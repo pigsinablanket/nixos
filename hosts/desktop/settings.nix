@@ -336,20 +336,6 @@ nixpkgs.overlays = [
 
 environment.systemPackages = with pkgs; [
   nvtop
-
-    (pkgs.writeShellScriptBin "pi-node" ''
-      export PATH=${nodejs}/bin:${python3}/bin:$PATH
-      exec ${pi-coding-agent}/bin/pi "$@"
-    '')
-    # pi-coding-agent
-    # (pkgs.pi-coding-agent.overrideAttrs (oldAttrs: rec {
-    #   version = "0.73.1";
-    #   src = pkgs.fetchurl {
-    #     url = "https://registry.npmjs.org/@mariozechner/pi-coding-agent/-/pi-coding-agent-${version}.tgz";
-    #     hash = "sha256-e/XUkmcMBP18WZ3ufm6qv/lkCEr/0hZ2YQfmdB33ouE=";
-    #   };
-    #   # npmDepsHash = "sha256-...";
-    # }))
   ];
 
   # Define VPN network namespace
