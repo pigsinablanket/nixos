@@ -97,15 +97,15 @@
     owner = "root";
   };
 
-  # Tailscale client (connects to remote Headscale)
-  services.tailscale = {
-    enable = true;
-    authKeyFile = config.age.secrets."tailscale-auth-key".path;
-    extraUpFlags = [
-      "--login-server=https://home.pigs.dev"
-    ];
-    openFirewall = true;
-  };
+  # # Tailscale client (connects to remote Headscale)
+  # services.tailscale = {
+  #   enable = true;
+  #   authKeyFile = config.age.secrets."tailscale-auth-key".path;
+  #   extraUpFlags = [
+  #     "--login-server=https://home.pigs.dev"
+  #   ];
+  #   openFirewall = true;
+  # };
 
   system.stateVersion = "24.11";
 }

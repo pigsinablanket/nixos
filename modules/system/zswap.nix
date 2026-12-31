@@ -56,21 +56,11 @@ in
         '';
       };
 
-      zpool = lib.mkOption {
-        default = "zsmalloc";
-        type =
-          with lib.types;
-          either (enum [
-            "zsmalloc"
-            "zbud"
-          ]) str;
-        description = ''
-          Zswap makes use of zpool for managing the compressed memory pool.
-          See [
-            https://docs.kernel.org/admin-guide/mm/zswap.html#design
-          ] (https://docs.kernel.org/admin-guide/mm/zswap.html#design).
-        '';
-      };
+      # NOTE: the `zpool` option was removed: kernel 6.15 dropped the
+      # zbud/z3fold backends and kernel 6.18 removed the zpool layer
+      # entirely ("mm: zswap: interact directly with zsmalloc").
+      # zsmalloc is the only (and default) backend now, and
+      # /sys/module/zswap/parameters/zpool no longer exists on >= 6.18.
 
       acceptThresholdPercent = lib.mkOption {
         default = 90;
@@ -94,7 +84,6 @@ in
       system.activationScripts.zswap-activate = ''
         echo ${toString cfg.maxPoolPercent} > /sys/module/zswap/parameters/max_pool_percent
         echo ${cfg.compressor} > /sys/module/zswap/parameters/compressor
-        echo ${cfg.zpool} > /sys/module/zswap/parameters/zpool
         echo ${toString cfg.acceptThresholdPercent} > /sys/module/zswap/parameters/accept_threshold_percent
         echo "Y" > /sys/module/zswap/parameters/enabled
       '';
