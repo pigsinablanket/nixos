@@ -28,6 +28,11 @@
   networking.hostName = "pigs-laptop";
   networking.interfaces.wlan0.useDHCP = true;
 
+  # Disable iwlwifi power saving to prevent firmware queue-stuck crashes
+  boot.extraModprobeConfig = ''
+    options iwlmvm power_save=N
+  '';
+
   zswap.enable = true;
 
   # nfs
