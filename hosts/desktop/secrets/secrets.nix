@@ -14,4 +14,6 @@ in {
   "porkbun-api-key.age".publicKeys = [ user desktop ];
   "porkbun-secret-key.age".publicKeys = [ user desktop ];
   "tailscale-auth-key.age".publicKeys = [ user desktop ];
+  "readmeabook-env.age".publicKeys = [ user desktop ];
+  "readmeabook-pg-passwd.age".publicKeys = [ user desktop ];
 }

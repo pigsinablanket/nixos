@@ -14,6 +14,14 @@
     disko.inputs.nixpkgs.follows = "nixpkgs";
     llm-agents.url = "github:numtide/llm-agents.nix";
     agenix.url = "github:ryantm/agenix";
+    # Basalt-Ampere (sm_86 fork of Basalt) for the llama-swap entry: the
+    # pigsinablanket fork (public, default branch ampere-sm86), pinned by
+    # flake.lock to a rev. To pick up new Basalt work: commit + push it, then
+    # `nix flake update basalt` and rebuild (~45 min unless pre-built with
+    # nix-store --realise on the input's drvPath). Local iteration stays
+    # `nix build .#qwen4exp` in the repo — a different source filter, so it
+    # never shares a store path with this input.
+    basalt.url = "github:pigsinablanket/Basalt-Ampere/ampere-sm86";
   };
 
   outputs = {

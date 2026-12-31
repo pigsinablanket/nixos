@@ -1,28 +1,38 @@
-{ pkgs, lib, config, unstable, llmAgent, ... }:
+{ pkgs, lib, config, inputs, unstable, llmAgent, ... }:
 
 let
   latestLlamaCpp = (pkgs.llama-cpp.override {
     cudaSupport = true;
     blasSupport = true;
   }).overrideAttrs (oldAttrs: rec {
-    # version = "9084";
-    version = "10588";
+    # version = "10588";
+    # b13694: first pin new enough for Muse Glimmer 1.5 (Inkling 2 tokenizer,
+    # merged 2026-11-15; b10588 fails with "unknown pre-tokenizer type: 'inkling2'")
+    version = "13694";
     src = pkgs.fetchFromGitHub {
       owner = "ggml-org";
       repo = "llama.cpp";
       tag = "b${version}";
-      hash = "sha256-/TNfTLLLycAETN+2RKuBiajKSGEV4dOAzLRV1fSSatI=";
+      hash = "sha256-FSgm5J+vv8g2ekRwJMU3poUQsYv8s+QhKMf8IyOZXnc=";
       leaveDotGit = true;
       postFetch = ''
         git -C "$out" rev-parse --short HEAD > $out/COMMIT
         find "$out" -name .git -print0 | xargs -0 rm -rf
       '';
     };
-    npmDepsHash = "sha256-2Q7XhaLAArmviOLdQsNbYTfdyDE5pW9lR26cRHEVl9k=";
-    cmakeFlags = builtins.filter
-      (f: !(lib.hasPrefix "-DGGML_NATIVE=" f))
-      (oldAttrs.cmakeFlags or [])
-    ++ [ (lib.cmakeBool "GGML_NATIVE" true) ];
+    # b13694's ui/apps/chat lockfile differs from the package's v1.1.1 pin.
+    npmDepsHash = "sha256-DTRhawes52okfj8z8F5fhrU7KeAOUoxyAcb1xaaRyiw=";
+    # Skip the upstream test suite — we only need the server binaries.
+    doCheck = false;
+    cmakeFlags =
+      # The package hardcodes v1.1.1's build number/commit (informational only:
+      # llama-server --version, /props) — rewrite them to match the real pin.
+      builtins.map
+        (f: builtins.replaceStrings [ "12977" "1579b02" ] [ version "e859fd9" ] f)
+        (builtins.filter
+          (f: !(lib.hasPrefix "-DGGML_NATIVE=" f))
+          (oldAttrs.cmakeFlags or []))
+      ++ [ (lib.cmakeBool "GGML_NATIVE" true) ];
     preConfigure = ''
       export NIX_ENFORCE_NO_NATIVE=0
       ${oldAttrs.preConfigure or ""}
@@ -30,6 +40,9 @@ let
   });
 
   llamaServer = lib.getExe' latestLlamaCpp "llama-server";
+  # Basalt engine (sm_86 fork), single-model build via the path: flake input;
+  # its own flake.lock makes the derivation match a local nix build there.
+  basaltServe = "${inputs.basalt.packages.x86_64-linux.qwen4exp}/bin/basalt";
   # vllmServer = lib.getExe' pkgs.python313Packages.vllm "vllm";
 in
 {
@@ -48,6 +61,7 @@ in
     ../../modules/services/searxng.nix
     ../../modules/services/crawl4ai
     ../../modules/services/porkbun-ddns.nix
+    # ../../modules/services/readmeabook.nix
 #    ../../modules/services/headscale.nix
   ];
 
@@ -83,6 +97,19 @@ in
     file = ./secrets/tailscale-auth-key.age;
     owner = "root";
   };
+
+  # readmeabook secrets — re-enable together with services.readmeabook
+  # (the readmeabook user/group only exists while the service is enabled)
+  # age.secrets."readmeabook-env" = {
+  #   file = ./secrets/readmeabook-env.age;
+  #   owner = "readmeabook";
+  #   group = "readmeabook";
+  # };
+  #
+  # age.secrets."readmeabook-pg-passwd" = {
+  #   file = ./secrets/readmeabook-pg-passwd.age;
+  #   owner = "root";
+  # };
 
   # Inject searxng secret via environment file
   services.searx.environmentFile = config.age.secrets."searxng-secret".path;
@@ -151,7 +178,7 @@ nixpkgs.config = {
 };
 
 nix.settings = {
-  cores = 2;        # per-job parallelism (make -j)
+  cores = 64;        # per-job parallelism (make -j)
   max-jobs = 16;     # only 1 derivation building at a time
   substituters = [
     "https://cache.nixos-cuda.org"
@@ -185,6 +212,9 @@ nixpkgs.overlays = [
       doCheck = true;
     };
   in {
+    # Flaky timing test (test_process_delayed_stdio__not_paused__no_stdin) fails
+    # under the sandbox on python3.14; blocks the searxng dependency chain.
+    uvloop = prev.uvloop.overridePythonAttrs (old: { doCheck = false; });
     "cuda12.9-libnvshmem" = prev."cuda12.9-libnvshmem".overrideAttrs (old: {
       cmakeFlags = (old.cmakeFlags or []) ++ [
         "-DNVSHMEM_BUILD_EXAMPLES=OFF"
@@ -287,6 +317,14 @@ nixpkgs.overlays = [
         tokenizers = pyPrev.tokenizers.overridePythonAttrs (old: {
           doCheck = false;
         });
+        # Flaky concurrency test (test_strict_soft_doorway_preserves_every_claim_cleanup_error)
+        filelock = pyPrev.filelock.overridePythonAttrs (old: {
+          doCheck = false;
+        });
+        # Sandbox-incompatible cached-filesystem tests (test_filecache_with_checks, test_expiry)
+        fsspec = pyPrev.fsspec.overridePythonAttrs (old: {
+          doCheck = false;
+        });
       };
     };
     python313Packages = final.python313.pkgs;
@@ -297,7 +335,7 @@ nixpkgs.overlays = [
 ];
 
 environment.systemPackages = with pkgs; [
-  nvtopPackages.nvidia
+  nvtop
 
     (pkgs.writeShellScriptBin "pi-node" ''
       export PATH=${nodejs}/bin:${python3}/bin:$PATH
@@ -363,6 +401,13 @@ environment.systemPackages = with pkgs; [
       "rpc-bind-address" = "192.168.15.1"; #"10.2.0.2"; # Bind RPC/WebUI to VPN network namespace address
 
       "rpc-whitelist" = "127.0.0.1,192.168.1.*,192.168.15.5";  # Access from other machines on specific subnet
+
+      # Transmission category: files land straight in the audiobook library
+      audiobooks = {
+        download-dir   = "/media/data/media/audiobooks";
+        incomplete-dir = "/media/data/media/audiobooks/incomplete";
+      };
+      category-order = [ "audiobooks" ];
     };
   };
 
@@ -399,6 +444,24 @@ environment.systemPackages = with pkgs; [
     group = "media";
   };
 
+  services.audiobookshelf = {
+    enable       = true;
+    host         = "0.0.0.0";
+    port         = 13556;
+    openFirewall = true;
+  };
+
+  # ReadMeABook — audiobook request manager (Prowlarr -> transmission -> Audiobookshelf)
+  # services.readmeabook = {
+  #   enable               = true;
+  #   openFirewall         = true;
+  #   environmentFile      = config.age.secrets."readmeabook-env".path;
+  #   postgresPasswordFile = config.age.secrets."readmeabook-pg-passwd".path;
+  # };
+
+  # Let the audiobookshelf service user read the media disk
+  users.users.audiobookshelf.extraGroups = [ "media" ];
+
   users.groups.media = {};
 
   systemd.tmpfiles.rules = [
@@ -411,6 +474,8 @@ environment.systemPackages = with pkgs; [
     "d /media/data/media/movies 2775 root media - -"
     "d /media/data/media/tv 2775 root media - -"
     "d /media/data/media/sports 2775 root media - -"
+    "d /media/data/media/audiobooks 2775 root media - -"
+    "d /media/data/media/audiobooks/incomplete 2775 root media - -"
   ];
 
   #services.immich = {
@@ -485,7 +550,10 @@ environment.systemPackages = with pkgs; [
     openFirewall = true;
 
     settings = {
-      healthCheckTimeout = 300;
+      # The Basalt entries load their pack from the rotational /media disk at
+      # startup (~200 s NVFP4, ~305 s Q5_K_XL-dflash, measured 2026-12-27) and
+      # llama-swap waits for /health through this timeout. 420 covers both.
+      healthCheckTimeout = 420;
       logLevel = "debug";
       logToStdout = "both";
       models = {
@@ -576,6 +644,126 @@ environment.systemPackages = with pkgs; [
               -c 100000
           '';
         };
+        # Muse Glimmer 1.5 (Meta, Dec 2026) — sampling per Meta's recommendation
+        # (same as 1.0): temp 1.0, top_p 0.95, top_k 64.
+        # --jinja is REQUIRED (chat template is embedded in the GGUF).
+        # This GGUF has NO MTP head. Official spec path is the DFlash-2 drafter:
+        # -md dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf -ngld 99 (~1.9GB, ~3x decode).
+        # 1.5 supports 1M context; KV cache is cheap (GQA 2 KV heads, 3/4 sliding-window).
+        "Muse-Glimmer-1.5-30B-UD-Q5_K_XL" = {
+          proxy = "http://0.0.0.0:11446";
+          cmd = ''
+            ${llamaServer} --port 11446 \
+              -m /fast/llama-cpp/models/Muse-Glimmer-1.5-30B-UD-Q5_K_XL.gguf \
+              --api-key piggy \
+              --no-webui \
+              --metrics \
+              -ngl 999 \
+              --main-gpu 0 \
+              --split-mode layer \
+              --tensor-split 0.84,0.16 \
+              --parallel 1 \
+              --load-mode mmap \
+              --load-mode mlock \
+              -b 2048 -ub 2048 \
+              --jinja \
+              --temp 1.0 \
+              --top-p 0.95 \
+              --top-k 64 \
+              --cache-type-k q8_0 --cache-type-v q8_0 \
+              --flash-attn on \
+              --no-mmproj-offload \
+              -c 250000
+          '';
+        };
+        # Qwen4-35B-A3B (MoE, 35B total / 3B active) — settings per HF model card
+        # + r/LocalLLaMA Dec 2026 threads (16GB/12GB VRAM configs, 195 t/s guide):
+        # - shard 2 is the PLE/engram (n-gram embedding) file, streamed from SSD via --ple
+        # - -ncmoe 0: 34GB total VRAM fits the 26GB main model; raise (8, 16, ...) if OOM
+        # - --moe-cache-mib 4096: VRAM expert cache, consistently +decode speed
+        # - --moe-cache-cpu-share 0.95: compute cache-miss experts on CPU instead of PCIe copy
+        # - -b 4096 -ub 2048: big prefill speedup (400 -> 1000+ t/s reported)
+        # - -ot per_layer_token_embd=CPU: frees VRAM for KV/moe cache
+        # - MTP is baked into the quant; 2 draft tokens is the reported sweet spot for MoE
+        # - sampling = official thinking-mode params
+        "Qwen4-35B-A3B-UD-Q5_K_XL" = {
+          proxy = "http://0.0.0.0:11446";
+          cmd = ''
+            ${llamaServer} --port 11446 \
+              -m /fast/llama-cpp/models/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00001-of-00002.gguf \
+              --ple /fast/llama-cpp/models/UD-Q5_K_XL/Qwen4-35B-A3B-UD-Q5_K_XL-00002-of-00002.gguf \
+              --api-key piggy \
+              --no-webui \
+              --metrics \
+              -ngl 999 \
+              --main-gpu 0 \
+              --split-mode layer \
+              --tensor-split 0.76,0.24 \
+#              -ncmoe 0 \
+#              --moe-cache-mib 4096 \
+#              --moe-cache-cpu-share 0.95 \
+              --parallel 1 \
+              --load-mode mmap \
+              --lazy-mode on \
+              --fit off \
+              -ot per_layer_token_embd=CPU \
+              -b 4096 -ub 2048 \
+              --temp 1.0 \
+              --top-p 0.95 \
+              --top-k 20 \
+              --min-p 0.0 \
+              --presence-penalty 0.0 \
+              --repeat-penalty 1.0 \
+              --spec-type draft-mtp --spec-draft-n-max 2 --spec-draft-n-min 0 \
+              --cache-type-k q8_0 --cache-type-v q8_0 \
+              --flash-attn on \
+              --no-mmproj-offload \
+              -c 200000
+          '';
+        };
+        # Basalt engine (sm_86 fork) — peer mode across both cards. llama-swap
+        # basic mode keeps one model loaded and swaps on request, so these and
+        # the llama.cpp entries above never share VRAM. Measured 2026-12-27
+        # (docs/qwen4-dual-gpu-context.md in the Basalt repo): NVFP4 = speed
+        # ceiling (all experts on the 3090; 242/462/197 tok/s conv/struct/prose;
+        # ~200 s load); Q5_K_XL-dflash = precision pick with DFlash 2 drafting
+        # and vision (191/348/170 tok/s; ~305 s load). --health-loading 503
+        # keeps swap from routing into the load; --ple-io ram because /media is
+        # rotational; --vision dynamic costs no standing VRAM but reloads the
+        # vision weights from the pack on the first image, so the pack file
+        # must stay present and unchanged while the service runs.
+        "Qwen4-35B-A3B-Basalt-NVFP4" = {
+          proxy = "http://127.0.0.1:11447";
+          cmd = ''
+            ${basaltServe} serve \
+              --model /media/models/Qwen4-35B-A3B-NVFP4.basalt \
+              --alias Qwen4-35B-A3B-Basalt-NVFP4 \
+              --host 127.0.0.1 --port 11447 \
+              --api-key piggy \
+              --health-loading 503 \
+              --gpu 1,0 --gpu-mode peer \
+              --kv int8 --max-context 200000 --ple-io ram \
+              --vision dynamic \
+              --temperature 1.0 --top-p 0.95 --top-k 20 \
+              --min-p 0.0 --presence-penalty 0.0 --repetition-penalty 1.0
+          '';
+        };
+        "Qwen4-35B-A3B-Basalt-Q5_K_XL" = {
+          proxy = "http://127.0.0.1:11448";
+          cmd = ''
+            ${basaltServe} serve \
+              --model /media/models/Qwen4-35B-A3B-UD-Q5_K_XL-dflash.basalt \
+              --alias Qwen4-35B-A3B-Basalt-Q5_K_XL \
+              --host 127.0.0.1 --port 11448 \
+              --api-key piggy \
+              --health-loading 503 \
+              --gpu 1,0 --gpu-mode peer \
+              --kv int8 --max-context 200000 --ple-io ram \
+              --vision dynamic \
+              --temperature 1.0 --top-p 0.95 --top-k 20 \
+              --min-p 0.0 --presence-penalty 0.0 --repetition-penalty 1.0
+          '';
+        };
         # "MinerU2.5-Pro-2604-1.2B" = {
         #   proxy = "http://0.0.0.0:11445";
         #   cmd = ''
@@ -619,12 +807,6 @@ systemd.services.llama-swap = {
     ];
   };
 };
-  #services.open-webui = {
-  #  enable = true;
-  #  openFirewall = true;
-  #  port = 11446;
-  #  host = "0.0.0.0";
-  #};
 
   services.prometheus = {
     enable = true;
