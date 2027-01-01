@@ -99,11 +99,13 @@
 
       # Only coding-relevant engines enabled; everything visual/social is off.
       engines = lib.mapAttrsToList (name: attrs: { inherit name; } // attrs) {
-        # General web — re-tested 2026-08: google cse, duckduckgo and
-        # startpage all return 0 results from this host (blocked/timeout),
-        # while bing now returns highly relevant results and is the only
-        # working general engine. (Earlier bing results were irrelevant;
-        # that no longer reproduces.)
+        # General web — re-tested 2027-01: google cse works and returns the
+        # most relevant results (including exact error-message matches, e.g.
+        # discourse.nixos.org threads); bing still returns a generic
+        # high-authority pool (nixos.org, Wikipedia, product sites, dicts)
+        # for long/quoted technical queries, so its weight is kept low.
+        # duckduckgo and startpage remain disabled (0 results from this host
+        # — blocked/timeout, last tested 2026-08).
         "google cse" = {
           disabled = false;
           weight = 3;
@@ -113,7 +115,7 @@
         };
         "bing" = {
           disabled = false;
-          weight = 3;
+          weight = 1;
         };
         "startpage" = {
           disabled = true;
