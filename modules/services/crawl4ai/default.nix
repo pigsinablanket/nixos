@@ -10,7 +10,12 @@
 #   curl -H "Authorization: Bearer $TOKEN" \
 #        -d '{"url": "https://example.com", "format": "markdown"}' \
 #        http://<host>:11500/v1/crawl
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 
 let
   cfg = config.services.crawl4ai;

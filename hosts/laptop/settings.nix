@@ -40,9 +40,12 @@
   fileSystems."/mnt/pigs" = {
     device = "192.168.1.140:/pigs";
     fsType = "nfs";
-    options = [ "x-systemd.automount" "noauto" "x-systemd.idle-timeout=60" ];
+    options = [
+      "x-systemd.automount"
+      "noauto"
+      "x-systemd.idle-timeout=60"
+    ];
   };
-
 
   services.libinput = {
     enable = true;

@@ -3,7 +3,10 @@
 let
   script = pkgs.writeShellApplication {
     name = "porkbun-ddns";
-    runtimeInputs = [ pkgs.curl pkgs.jq ];
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.jq
+    ];
     text = ''
       #!/usr/bin/env bash
       set -euo pipefail

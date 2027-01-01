@@ -35,8 +35,7 @@ in
         bridge-ports none
         bridge-stp off
         bridge-fd 0
-  '';
-
+    '';
 
   };
 }

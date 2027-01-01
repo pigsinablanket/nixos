@@ -1,4 +1,9 @@
-{ pkgs, config, lib, ... }:
+{
+  pkgs,
+  config,
+  lib,
+  ...
+}:
 
 let
   cfg = config.services.headscale-setup;
@@ -128,8 +133,8 @@ in
     # ─────────────────────────────────────────────
     networking.firewall = {
       allowedTCPPorts = [
-        80   # Let's Encrypt ACME HTTP challenge
-        443  # Headscale control server (HTTPS via Caddy)
+        80 # Let's Encrypt ACME HTTP challenge
+        443 # Headscale control server (HTTPS via Caddy)
       ];
       allowedUDPPorts = [
         41641 # WireGuard direct peer-to-peer

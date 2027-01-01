@@ -24,83 +24,96 @@
     basalt.url = "github:pigsinablanket/Basalt-Ampere/ampere-sm86";
   };
 
-  outputs = {
-    self,
-    nixpkgs,
-    unstable,
-    home-manager,
-    nix-darwin,
-    vpn-confinement,
-    llm-agents,
-    agenix,
-    ...
-  } @ inputs: let
-    inherit (self) outputs;
-    system = "x86_64-linux";
-    unstablePkgs = import unstable {
-      inherit system;
-      config.allowUnfree = true;
-    };
-    llmAgentPkgs = llm-agents.packages.${system};
-  in {
-    nixosConfigurations = {
-      # Available through 'nixos-rebuild switch --flake ~/nixos#laptop'
-      laptop = nixpkgs.lib.nixosSystem {
-        specialArgs = {
-          inherit inputs outputs;
+  outputs =
+    {
+      self,
+      nixpkgs,
+      unstable,
+      home-manager,
+      nix-darwin,
+      vpn-confinement,
+      llm-agents,
+      agenix,
+      ...
+    }@inputs:
+    let
+      inherit (self) outputs;
+      system = "x86_64-linux";
+      unstablePkgs = import unstable {
+        inherit system;
+        config.allowUnfree = true;
+      };
+      llmAgentPkgs = llm-agents.packages.${system};
+    in
+    {
+      # Run with `nix fmt` to format all git-tracked Nix files.
+      # NOTE: `nix fmt` only resolves `formatter.<system>` (no fallback to a
+      # bare derivation), so this must stay a per-system attribute set.
+      # `nixfmt-tree` (not bare `nixfmt`) is the wrapper nixfmt's README
+      # recommends for `nix fmt`: it formats all git-tracked files in place.
+      formatter = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-darwin" ] (
+        s: nixpkgs.legacyPackages.${s}.nixfmt-tree
+      );
+
+      nixosConfigurations = {
+        # Available through 'nixos-rebuild switch --flake ~/nixos#laptop'
+        laptop = nixpkgs.lib.nixosSystem {
+          specialArgs = {
+            inherit inputs outputs;
+          };
+          modules = [
+            agenix.nixosModules.default
+            ./hosts/laptop/settings.nix
+          ];
         };
-        modules = [
-          agenix.nixosModules.default
-          ./hosts/laptop/settings.nix
-        ];
-      };
 
-      desktop = nixpkgs.lib.nixosSystem {
-        specialArgs = {
-          inherit inputs outputs;
-          unstable = unstablePkgs;
-          llmAgent = llmAgentPkgs;
+        desktop = nixpkgs.lib.nixosSystem {
+          specialArgs = {
+            inherit inputs outputs;
+            unstable = unstablePkgs;
+            llmAgent = llmAgentPkgs;
+          };
+          modules = [
+            agenix.nixosModules.default
+            inputs.disko.nixosModules.disko
+            ./hosts/desktop/settings.nix
+            # ./hosts/desktop/disko-storage.nix
+            ./hosts/desktop/disko-media.nix
+            #          ./hosts/desktop/disko-fast.nix
+            vpn-confinement.nixosModules.default
+          ];
         };
-        modules = [
-          agenix.nixosModules.default
-          inputs.disko.nixosModules.disko
-         ./hosts/desktop/settings.nix
-          # ./hosts/desktop/disko-storage.nix
-          ./hosts/desktop/disko-media.nix
-#          ./hosts/desktop/disko-fast.nix
-          vpn-confinement.nixosModules.default
-        ];
       };
-    };
 
-    darwinConfigurations = {
-      "Daniels-MacBook-Pro" = nix-darwin.lib.darwinSystem {
-        system = "aarch64-darwin";
-        modules = [
-          ./hosts/macbook/darwin.nix
-          home-manager.darwinModules.home-manager {
-            home-manager = {
-              # include the home-manager module
-              users.dreimer = import ./home-manager/home.nix;
-            };
-            system.primaryUser = "dreimer";
-            users.users.dreimer.home = "/Users/dreimer";
-          }
-        ];
-        specialArgs = { inherit inputs; };
+      darwinConfigurations = {
+        "Daniels-MacBook-Pro" = nix-darwin.lib.darwinSystem {
+          system = "aarch64-darwin";
+          modules = [
+            ./hosts/macbook/darwin.nix
+            home-manager.darwinModules.home-manager
+            {
+              home-manager = {
+                # include the home-manager module
+                users.dreimer = import ./home-manager/home.nix;
+              };
+              system.primaryUser = "dreimer";
+              users.users.dreimer.home = "/Users/dreimer";
+            }
+          ];
+          specialArgs = { inherit inputs; };
+        };
       };
-    };
 
-    # Available through 'home-manager switch --flake .#pigs'
-    homeConfigurations = {
-      "pigs" = home-manager.lib.homeManagerConfiguration {
-        pkgs = nixpkgs.legacyPackages.x86_64-linux;
-        extraSpecialArgs = {inherit inputs outputs;};
-        modules = [./home-manager/home.nix];
+      # Available through 'home-manager switch --flake .#pigs'
+      homeConfigurations = {
+        "pigs" = home-manager.lib.homeManagerConfiguration {
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          extraSpecialArgs = { inherit inputs outputs; };
+          modules = [ ./home-manager/home.nix ];
+        };
       };
-    };
 
-  };
+    };
 
   nixConfig = {
     extra-substituters = [

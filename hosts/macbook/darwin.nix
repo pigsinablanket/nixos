@@ -1,16 +1,18 @@
 { config, pkgs, ... }:
 
 {
-  environment.systemPackages =
-    [
-      pkgs.home-manager
-    ];
+  environment.systemPackages = [
+    pkgs.home-manager
+  ];
 
   nix = {
     package = pkgs.nix;
     enable = false;
     settings = {
-      "extra-experimental-features" = [ "nix-command" "flakes" ];
+      "extra-experimental-features" = [
+        "nix-command"
+        "flakes"
+      ];
     };
   };
   programs.fish.enable = true;

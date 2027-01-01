@@ -19,7 +19,12 @@
 #     environmentFile = config.age.secrets."readmeabook-env".path;
 #     postgresPasswordFile = config.age.secrets."readmeabook-pg-passwd".path;
 #   };
-{ config, pkgs, lib, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  ...
+}:
 
 let
   cfg = config.services.readmeabook;
@@ -46,73 +51,80 @@ let
   # are downloaded by @prisma/engines' postinstall (network is allowed in
   # FODs), and bcrypt 6 picks up its prebuilt binary via node-gyp-build
   # (no compiler needed).
-  npmDeps = pkgs.runCommand "readmeabook-node-modules-${version}" {
-    outputHashMode = "recursive";
-    outputHash = "sha256-GVPUPqH1n9XUz8hTK9/ifUNydKrT3DwSFJxAZOyq9u8=";
-  }
-    ''
-      set -eu
-      # FOD sandboxes get /etc/ssl/certs/ca-certificates.crt mounted by nix.
-      # This node build ignores SSL_CERT_FILE, but honors NODE_EXTRA_CA_CERTS.
-      export PATH=${pkgs.nodejs}/bin:${pkgs.coreutils}/bin:$PATH
-      export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
-      WORK=$(mktemp -d)
-      export HOME=$WORK/home
-      mkdir -p $HOME
-      cp -a ${src}/. $WORK/src
-      chmod -R u+w $WORK/src
-      cd $WORK/src
-      npm ci --ignore-scripts --no-audit --fund=false
-      # Run the install scripts that do real work, directly via node (the .bin
-      # shims they'd normally use have `#!/usr/bin/env` shebangs, which don't
-      # exist in the sandbox):
-      #  - @prisma/engines: download the query/schema engines (not in tarball)
-      #  - esbuild: verify the @esbuild/linux-x64 platform binary is usable
-      (cd node_modules/@prisma/engines && node scripts/postinstall.js)
-      node node_modules/esbuild/install.js
-      # Prebuild-based native modules (bcrypt, msgpackr-extract, unrs-resolver)
-      # ship their .node in the tarball and resolve it at require time; their
-      # install scripts only verify (or compile a fallback). Verify bcrypt —
-      # the one actually used at runtime — loads.
-      node -e "require('./node_modules/bcrypt'); console.log('bcrypt prebuild OK')"
-      mkdir -p $out
-      cp -a node_modules $out/node_modules
-    '';
+  npmDeps =
+    pkgs.runCommand "readmeabook-node-modules-${version}"
+      {
+        outputHashMode = "recursive";
+        outputHash = "sha256-GVPUPqH1n9XUz8hTK9/ifUNydKrT3DwSFJxAZOyq9u8=";
+      }
+      ''
+        set -eu
+        # FOD sandboxes get /etc/ssl/certs/ca-certificates.crt mounted by nix.
+        # This node build ignores SSL_CERT_FILE, but honors NODE_EXTRA_CA_CERTS.
+        export PATH=${pkgs.nodejs}/bin:${pkgs.coreutils}/bin:$PATH
+        export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+        WORK=$(mktemp -d)
+        export HOME=$WORK/home
+        mkdir -p $HOME
+        cp -a ${src}/. $WORK/src
+        chmod -R u+w $WORK/src
+        cd $WORK/src
+        npm ci --ignore-scripts --no-audit --fund=false
+        # Run the install scripts that do real work, directly via node (the .bin
+        # shims they'd normally use have `#!/usr/bin/env` shebangs, which don't
+        # exist in the sandbox):
+        #  - @prisma/engines: download the query/schema engines (not in tarball)
+        #  - esbuild: verify the @esbuild/linux-x64 platform binary is usable
+        (cd node_modules/@prisma/engines && node scripts/postinstall.js)
+        node node_modules/esbuild/install.js
+        # Prebuild-based native modules (bcrypt, msgpackr-extract, unrs-resolver)
+        # ship their .node in the tarball and resolve it at require time; their
+        # install scripts only verify (or compile a fallback). Verify bcrypt —
+        # the one actually used at runtime — loads.
+        node -e "require('./node_modules/bcrypt'); console.log('bcrypt prebuild OK')"
+        mkdir -p $out
+        cp -a node_modules $out/node_modules
+      '';
 
   # FOD: the Prisma CLI closure, extracted from the app lockfile with the repo's
   # own docker/unified/prisma-cli-lock.js (same approach as dockerfile.unified).
   # Needed at runtime for `prisma db push` / `db execute` in the service preStart.
-  prismaCli = pkgs.runCommand "readmeabook-prisma-cli-${version}" {
-    outputHashMode = "recursive";
-    outputHash = "sha256-tQcu2tfgnvm8w9t62+JeEsfWJM9ehsMch36uAOKNmdw=";
-  }
-    ''
-      set -eu
-      export PATH=${pkgs.nodejs}/bin:${pkgs.coreutils}/bin:$PATH
-      export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
-      WORK=$(mktemp -d)
-      export HOME=$WORK/home
-      mkdir -p $HOME
-      cp -a ${src}/. $WORK/src
-      chmod -R u+w $WORK/src
-      cd $WORK/src
-      mkdir -p $WORK/work
-      cd $WORK/work
-      node $WORK/src/docker/unified/prisma-cli-lock.js $WORK/src/package-lock.json .
-      npm ci --ignore-scripts --no-audit --fund=false
-      # Run install scripts directly (bypasses .bin shims with env shebangs)
-      (cd node_modules/prisma && node scripts/preinstall-entry.js)
-      (cd node_modules/@prisma/engines && node scripts/postinstall.js)
-      mkdir -p $out
-      cp -a node_modules $out/node_modules
-    '';
+  prismaCli =
+    pkgs.runCommand "readmeabook-prisma-cli-${version}"
+      {
+        outputHashMode = "recursive";
+        outputHash = "sha256-tQcu2tfgnvm8w9t62+JeEsfWJM9ehsMch36uAOKNmdw=";
+      }
+      ''
+        set -eu
+        export PATH=${pkgs.nodejs}/bin:${pkgs.coreutils}/bin:$PATH
+        export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
+        WORK=$(mktemp -d)
+        export HOME=$WORK/home
+        mkdir -p $HOME
+        cp -a ${src}/. $WORK/src
+        chmod -R u+w $WORK/src
+        cd $WORK/src
+        mkdir -p $WORK/work
+        cd $WORK/work
+        node $WORK/src/docker/unified/prisma-cli-lock.js $WORK/src/package-lock.json .
+        npm ci --ignore-scripts --no-audit --fund=false
+        # Run install scripts directly (bypasses .bin shims with env shebangs)
+        (cd node_modules/prisma && node scripts/preinstall-entry.js)
+        (cd node_modules/@prisma/engines && node scripts/postinstall.js)
+        mkdir -p $out
+        cp -a node_modules $out/node_modules
+      '';
 
   # Offline main build: mirrors the builder + runtime stages of dockerfile.unified.
   package = pkgs.stdenvNoCC.mkDerivation {
     pname = "readmeabook";
     inherit version;
     inherit src;
-    nativeBuildInputs = [ pkgs.nodejs pkgs.coreutils ];
+    nativeBuildInputs = [
+      pkgs.nodejs
+      pkgs.coreutils
+    ];
     dontConfigure = true;
 
     # `prisma generate` needs a DATABASE_URL to exist (value unused at generate time);
@@ -201,10 +213,12 @@ in
     services.postgresql = {
       enable = true;
       ensureDatabases = [ "readmeabook" ];
-      ensureUsers = [{
-        name = "readmeabook";
-        ensureDBOwnership = true;
-      }];
+      ensureUsers = [
+        {
+          name = "readmeabook";
+          ensureDBOwnership = true;
+        }
+      ];
     };
 
     services.redis.enable = true;
@@ -244,8 +258,17 @@ in
 
     systemd.services.readmeabook = {
       description = "ReadMeABook (audiobook request manager)";
-      after = [ "network.target" "postgresql.service" "redis.service" "readmeabook-pg-password.service" ];
-      wants = [ "postgresql.service" "redis.service" "readmeabook-pg-password.service" ];
+      after = [
+        "network.target"
+        "postgresql.service"
+        "redis.service"
+        "readmeabook-pg-password.service"
+      ];
+      wants = [
+        "postgresql.service"
+        "redis.service"
+        "readmeabook-pg-password.service"
+      ];
       wantedBy = [ "multi-user.target" ];
       # nixos inlines preStart into the ExecStart wrapper shell, so the final
       # `cd` is inherited by `node server.js` (Prisma resolves its query engine

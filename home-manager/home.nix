@@ -1,10 +1,15 @@
 {
-  inputs, lib, config, pkgs, ...
-}: {
-  imports = [];
+  inputs,
+  lib,
+  config,
+  pkgs,
+  ...
+}:
+{
+  imports = [ ];
 
   nixpkgs = {
-    overlays = [];
+    overlays = [ ];
     config = {
       allowUnfree = true;
     };
@@ -15,8 +20,8 @@
   home.stateVersion = "24.11";
 
   home = {
-   username = "pigs";
-   homeDirectory = "/home/pigs";
+    username = "pigs";
+    homeDirectory = "/home/pigs";
   };
 
   programs.git = {
