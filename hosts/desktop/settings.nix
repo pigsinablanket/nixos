@@ -336,7 +336,11 @@ nixpkgs.overlays = [
 
 environment.systemPackages = with pkgs; [
   nvtop
-  ];
+    lsfg-vk
+    lsfg-vk-ui
+  mangohud
+  vulkan-tools
+];
 
   # Define VPN network namespace
   vpnNamespaces.wg = {
